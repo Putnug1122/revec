@@ -1,6 +1,7 @@
 use warp::reject::Rejection;
 
 mod db;
+mod errors;
 mod handlers;
 mod model;
 mod response;
