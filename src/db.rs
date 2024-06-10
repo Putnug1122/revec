@@ -152,4 +152,10 @@ impl CacheDB {
     pub fn get_collection(&self, name: &str) -> Option<&Collection> {
         self.collections.get(name)
     }
+
+    pub fn get_embeddings(&self, name: &str) -> Option<Vec<Embedding>> {
+        self.collections
+            .get(name)
+            .map(|collection| collection.embeddings.clone())
+    }
 }
