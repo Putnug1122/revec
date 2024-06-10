@@ -1,12 +1,16 @@
-use rayon::prelude::*;
-use std::{collections::BinaryHeap, sync::Arc, usize};
+use rayon::{collections, prelude::*};
+use std::{
+    collections::{BinaryHeap, HashMap},
+    sync::Arc,
+    usize,
+};
 
 use axum::Extension;
-use tokio::sync::RwLock;
+use tokio::sync::{mpsc::error, RwLock};
 
 use crate::{
-    model::{CacheDB, Collection, SimilarityResult},
-    similarity::{get_cache_attr, get_distance_fn, ScoreIndex},
+    model::{CacheDB, Collection, Distance, Embedding, Error, SimilarityResult},
+    similarity::{get_cache_attr, get_distance_fn, normalize, ScoreIndex},
 };
 
 #[allow(clippy::module_name_repetitions)]
@@ -44,5 +48,108 @@ impl Collection {
                 embedding: self.embeddings[index].clone(),
             })
             .collect()
+    }
+}
+
+impl CacheDB {
+    pub fn new() -> Self {
+        Self {
+            collections: HashMap::new(),
+        }
+    }
+
+    pub fn extension(self) -> DbExtension {
+        Extension(Arc::new(RwLock::new(self)))
+    }
+
+    pub fn create_collection(
+        &mut self,
+        name: String,
+        dimension: usize,
+        distance: Distance,
+    ) -> Result<Collection, Error> {
+        if self.collections.contains_key(&name) {
+            return Err(Error::UniqueViolation);
+        }
+
+        let collection = Collection {
+            dimension,
+            distance,
+            embeddings: Vec::new(),
+        };
+
+        self.collections.insert(name, collection.clone());
+
+        Ok(collection)
+    }
+
+    pub fn delete_collection(&mut self, name: &str) -> Result<(), Error> {
+        if !self.collections.contains_key(name) {
+            return Err(Error::NotFound);
+        }
+
+        self.collections.remove(name);
+
+        Ok(())
+    }
+
+    pub fn insert_into_collection(
+        &mut self,
+        collection_name: &str,
+        mut embedding: Embedding,
+    ) -> Result<(), Error> {
+        let collection = self
+            .collections
+            .get_mut(collection_name)
+            .ok_or(Error::NotFound)?;
+
+        if collection.embeddings.iter().any(|e| e.id == embedding.id) {
+            return Err(Error::UniqueViolation);
+        }
+
+        if embedding.vector.len() != collection.dimension {
+            return Err(Error::DimensionMismatch);
+        }
+
+        if collection.distance == Distance::Cosine {
+            embedding.vector = normalize(&embedding.vector);
+        }
+
+        collection.embeddings.push(embedding);
+
+        Ok(())
+    }
+
+    pub fn update_collection(
+        &mut self,
+        collection_name: &str,
+        new_embeddings: Vec<Embedding>,
+    ) -> Result<(), Error> {
+        let collection = self
+            .collections
+            .get_mut(collection_name)
+            .ok_or(Error::NotFound)?;
+
+        for mut embedding in new_embeddings {
+            if collection.embeddings.iter().any(|e| e.id == embedding.id) {
+                return Err(Error::UniqueViolation);
+            }
+
+            if embedding.vector.len() != collection.dimension {
+                return Err(Error::DimensionMismatch);
+            }
+
+            if collection.distance == Distance::Cosine {
+                embedding.vector = normalize(&embedding.vector);
+            }
+
+            collection.embeddings.push(embedding);
+        }
+
+        Ok(())
+    }
+
+    pub fn get_collection(&self, name: &str) -> Option<&Collection> {
+        self.collections.get(name)
     }
 }
