@@ -179,3 +179,71 @@ pub async fn get_embeddings_handler(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Distance, Embedding};
+    use serde_json::{json, Value};
+    use std::collections::{BinaryHeap, HashMap};
+    use warp::http::StatusCode;
+    use warp::reply::json;
+    use warp::test::request;
+    use warp::Buf;
+
+    #[tokio::test]
+    async fn test_health_checker_handler() {
+        let reply = health_checker_handler().await.unwrap();
+        let response = reply.into_response();
+
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = warp::hyper::body::aggregate(response.into_body())
+            .await
+            .unwrap();
+        let body_value: Value = serde_json::from_reader(body.reader()).unwrap();
+
+        let expected_body = json!({
+            "status":"success",
+            "message":"Health Check Successfull!🚀"
+        });
+
+        assert_eq!(body_value, expected_body);
+    }
+
+    #[tokio::test]
+    async fn test_create_collection_handler_success() {
+        // Mocked request body
+        let request_body = CreateCollectionStruct {
+            collection_name: "test_collection".to_string(),
+            dimension: 100,
+            distance: Distance::Euclidean,
+        };
+
+        let db = Arc::new(Mutex::new(CacheDB::new()));
+        let reply = create_collection_handler(request_body.clone(), db.clone())
+            .await
+            .unwrap();
+        let response = reply.into_response();
+
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = warp::hyper::body::aggregate(response.into_body())
+            .await
+            .unwrap();
+        let body_value: Value = serde_json::from_reader(body.reader()).unwrap();
+        let expected_response = json!({
+            "result": "success",
+            "status": "Collection created"
+        });
+        assert_eq!(body_value, expected_response);
+
+        // Verify that the collection was actually created in the database
+        let db_lock = db.lock().unwrap();
+        let collection = db_lock
+            .get_collection(&request_body.collection_name)
+            .unwrap();
+        assert_eq!(collection.dimension, request_body.dimension);
+        assert_eq!(collection.distance, request_body.distance);
+    }
+}
