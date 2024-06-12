@@ -159,3 +159,397 @@ impl CacheDB {
             .map(|collection| collection.embeddings.clone())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_create_collection_success_euclidean() {
+        let mut db = CacheDB::new();
+        let result = db.create_collection("test_collection".to_string(), 100, Distance::Euclidean);
+
+        assert!(result.is_ok());
+        let collection = result.unwrap();
+        assert_eq!(collection.dimension, 100);
+        assert_eq!(collection.distance, Distance::Euclidean);
+        assert!(db.collections.contains_key("test_collection"));
+    }
+
+    #[test]
+    fn test_create_collection_success_cosine() {
+        let mut db = CacheDB::new();
+        let result = db.create_collection("test_collection".to_string(), 100, Distance::Cosine);
+
+        assert!(result.is_ok());
+        let collection = result.unwrap();
+        assert_eq!(collection.dimension, 100);
+        assert_eq!(collection.distance, Distance::Cosine);
+        assert!(db.collections.contains_key("test_collection"));
+    }
+
+    #[test]
+    fn test_create_collection_success_dot_product() {
+        let mut db = CacheDB::new();
+        let result = db.create_collection("test_collection".to_string(), 100, Distance::DotProduct);
+
+        assert!(result.is_ok());
+        let collection = result.unwrap();
+        assert_eq!(collection.dimension, 100);
+        assert_eq!(collection.distance, Distance::DotProduct);
+        assert!(db.collections.contains_key("test_collection"));
+    }
+
+    #[test]
+    fn test_create_collection_already_exists() {
+        let mut db = CacheDB::new();
+        db.create_collection("test_collection".to_string(), 100, Distance::Euclidean)
+            .unwrap();
+
+        let result = db.create_collection("test_collection".to_string(), 200, Distance::Cosine);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_insert_into_collection_success() {
+        let mut db = CacheDB::new();
+        let collection = Collection {
+            dimension: 3,
+            distance: Distance::Euclidean,
+            embeddings: Vec::new(),
+        };
+        db.collections
+            .insert("test_collection".to_string(), collection);
+        let mut metadata = HashMap::new();
+        metadata.insert("page".to_string(), "1".to_string());
+        metadata.insert(
+            "text".to_string(),
+            "This is a test metadata text".to_string(),
+        );
+
+        let mut id = HashMap::new();
+        id.insert("unique_id".to_string(), "1".to_string());
+
+        let embedding = Embedding {
+            id: id,
+            vector: vec![1.0, 2.0, 3.0],
+            metadata: Some(metadata),
+        };
+
+        let result = db.insert_into_collection("test_collection", embedding.clone());
+        assert!(result.is_ok());
+
+        // Check if the embedding is inserted into the collection
+        let collection = db.collections.get("test_collection").unwrap();
+        assert_eq!(collection.embeddings.len(), 1);
+        assert_eq!(collection.embeddings[0], embedding);
+    }
+
+    #[test]
+    fn test_update_collection_success() {
+        let mut db = CacheDB::new();
+
+        let mut metadata = HashMap::new();
+        metadata.insert("page".to_string(), "1".to_string());
+        metadata.insert(
+            "text".to_string(),
+            "This is a test metadata text".to_string(),
+        );
+
+        let mut id = HashMap::new();
+        id.insert("unique_id".to_string(), "0".to_string());
+
+        let collection = Collection {
+            dimension: 3,
+            distance: Distance::Euclidean,
+            embeddings: vec![Embedding {
+                id: id,
+                vector: vec![1.0, 2.0, 3.0],
+                metadata: Some(metadata.clone()),
+            }],
+        };
+
+        db.collections
+            .insert("test_collection".to_string(), collection);
+
+        let mut id_1 = HashMap::new();
+        id_1.insert("unique_id".to_string(), "1".to_string());
+        let mut id_2 = HashMap::new();
+        id_2.insert("unique_id".to_string(), "2".to_string());
+
+        let new_embeddings = vec![
+            Embedding {
+                id: id_1, // Duplicate ID
+                vector: vec![4.0, 5.0, 6.0],
+                metadata: Some(metadata.clone()),
+            },
+            Embedding {
+                id: id_2,
+                vector: vec![7.0, 8.0, 9.0],
+                metadata: Some(metadata.clone()),
+            },
+        ];
+
+        let result = db.update_collection("test_collection", new_embeddings.clone());
+        assert!(result.is_ok());
+
+        // Check if the new embeddings are added to the collection
+        let collection = db.collections.get("test_collection").unwrap();
+        assert_eq!(collection.embeddings.len(), 3);
+        assert_eq!(collection.embeddings[1..], new_embeddings[..]);
+    }
+
+    #[test]
+    fn test_update_collection_duplicate_embedding() {
+        let mut db = CacheDB::new();
+        let mut metadata = HashMap::new();
+        metadata.insert("page".to_string(), "1".to_string());
+        metadata.insert(
+            "text".to_string(),
+            "This is a test metadata text".to_string(),
+        );
+
+        let mut id = HashMap::new();
+        id.insert("unique_id".to_string(), "0".to_string());
+
+        let collection = Collection {
+            dimension: 3,
+            distance: Distance::Euclidean,
+            embeddings: vec![Embedding {
+                id: id.clone(),
+                vector: vec![1.0, 2.0, 3.0],
+                metadata: Some(metadata.clone()),
+            }],
+        };
+        db.collections
+            .insert("test_collection".to_string(), collection);
+
+        let mut id_1 = HashMap::new();
+        id_1.insert("unique_id".to_string(), "1".to_string());
+        let mut id_2 = HashMap::new();
+        id_2.insert("unique_id".to_string(), "2".to_string());
+
+        let new_embeddings = vec![
+            Embedding {
+                id: id, // Duplicate ID
+                vector: vec![4.0, 5.0, 6.0],
+                metadata: Some(metadata.clone()),
+            },
+            Embedding {
+                id: id_2,
+                vector: vec![7.0, 8.0, 9.0],
+                metadata: Some(metadata.clone()),
+            },
+        ];
+
+        let result = db.update_collection("test_collection", new_embeddings);
+        assert!(result.is_err());
+        assert_eq!(result.err(), Some(Error::UniqueViolation));
+    }
+
+    #[test]
+    fn test_update_collection_dimension_mismatch() {
+        let mut db = CacheDB::new();
+        let collection = Collection {
+            dimension: 3,
+            distance: Distance::Euclidean,
+            embeddings: Vec::new(),
+        };
+        db.collections
+            .insert("test_collection".to_string(), collection);
+
+        let mut metadata = HashMap::new();
+        metadata.insert("page".to_string(), "1".to_string());
+        metadata.insert(
+            "text".to_string(),
+            "This is a test metadata text".to_string(),
+        );
+
+        let mut id = HashMap::new();
+        id.insert("unique_id".to_string(), "0".to_string());
+
+        let new_embeddings = vec![Embedding {
+            id: id,
+            vector: vec![1.0, 2.0],
+            metadata: Some(metadata), // Dimension mismatch
+        }];
+
+        let result = db.update_collection("test_collection", new_embeddings);
+        assert!(result.is_err());
+        assert_eq!(result.err(), Some(Error::DimensionMismatch));
+    }
+
+    #[test]
+    fn test_delete_collection_success() {
+        let mut db = CacheDB::new();
+        db.collections.insert(
+            "test_collection".to_string(),
+            Collection {
+                dimension: 3,
+                distance: Distance::Euclidean,
+                embeddings: Vec::new(),
+            },
+        );
+
+        let result = db.delete_collection("test_collection");
+        assert!(result.is_ok());
+
+        // Check if the collection is removed from the database
+        assert!(!db.collections.contains_key("test_collection"));
+    }
+
+    #[test]
+    fn test_delete_collection_not_found() {
+        let mut db = CacheDB::new();
+
+        let result = db.delete_collection("non_existent_collection");
+        assert!(result.is_err());
+        assert_eq!(result.err(), Some(Error::NotFound));
+    }
+
+    #[test]
+    fn test_get_collection_success() {
+        let mut db = CacheDB::new();
+        let collection = Collection {
+            dimension: 3,
+            distance: Distance::Euclidean,
+            embeddings: Vec::new(),
+        };
+        db.collections
+            .insert("test_collection".to_string(), collection.clone());
+
+        let result = db.get_collection("test_collection");
+        assert!(result.is_some());
+
+        // Check if the retrieved collection is the same as the original one
+        assert_eq!(result.unwrap(), &collection);
+    }
+
+    #[test]
+    fn test_get_collection_not_found() {
+        let db = CacheDB::new();
+
+        let result = db.get_collection("non_existent_collection");
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn test_get_embedding_success() {
+        let mut db = CacheDB::new();
+
+        let mut id = HashMap::new();
+        id.insert("unique_id".to_string(), "0".to_string());
+
+        let mut id_1 = HashMap::new();
+        id_1.insert("unique_id".to_string(), "1".to_string());
+
+        let mut id_2 = HashMap::new();
+        id_2.insert("unique_id".to_string(), "2".to_string());
+
+        let collection = Collection {
+            dimension: 3,
+            distance: Distance::Euclidean,
+            embeddings: vec![
+                Embedding {
+                    id: id,
+                    vector: vec![1.0, 1.0, 1.0],
+                    metadata: None,
+                },
+                Embedding {
+                    id: id_1,
+                    vector: vec![2.0, 2.0, 2.0],
+                    metadata: None,
+                },
+                Embedding {
+                    id: id_2,
+                    vector: vec![3.0, 3.0, 3.0],
+                    metadata: None,
+                },
+            ],
+        };
+        db.collections
+            .insert("test_collection".to_string(), collection.clone());
+        let result = db.get_embeddings("test_collection");
+        assert!(result.is_some());
+        assert_eq!(result, Some(collection.embeddings));
+    }
+
+    #[test]
+    fn test_get_embeddings_not_found() {
+        let db = CacheDB::new();
+
+        let result = db.get_embeddings("non_existent_collection");
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn test_get_similarity() {
+        let mut id = HashMap::new();
+        id.insert("unique_id".to_string(), "0".to_string());
+
+        let mut id_1 = HashMap::new();
+        id_1.insert("unique_id".to_string(), "1".to_string());
+
+        let mut id_2 = HashMap::new();
+        id_2.insert("unique_id".to_string(), "2".to_string());
+
+        let collection = Collection {
+            dimension: 3,
+            distance: Distance::Euclidean,
+            embeddings: vec![
+                Embedding {
+                    id: id.clone(),
+                    vector: vec![1.0, 1.0, 1.0],
+                    metadata: None,
+                },
+                Embedding {
+                    id: id_1.clone(),
+                    vector: vec![2.0, 2.0, 2.0],
+                    metadata: None,
+                },
+                Embedding {
+                    id: id_2.clone(),
+                    vector: vec![3.0, 3.0, 3.0],
+                    metadata: None,
+                },
+            ],
+        };
+
+        // Define a query vector
+        let query = vec![0.0, 0.0, 0.0];
+
+        // Define the expected similarity results
+        let expected_results = vec![
+            SimilarityResult {
+                score: 0.0,
+                embedding: Embedding {
+                    id: id_1,
+                    vector: vec![2.0, 2.0, 2.0],
+                    metadata: None,
+                },
+            },
+            SimilarityResult {
+                score: 0.0,
+                embedding: Embedding {
+                    id: id_2,
+                    vector: vec![3.0, 3.0, 3.0],
+                    metadata: None,
+                },
+            },
+            SimilarityResult {
+                score: 0.0,
+                embedding: Embedding {
+                    id: id,
+                    vector: vec![1.0, 1.0, 1.0],
+                    metadata: None,
+                },
+            },
+        ];
+
+        // Call the get_similarity method
+        let results = collection.get_similarity(&query, 3);
+
+        // Assert that the results are as expected
+        assert_eq!(results, expected_results);
+    }
+}
