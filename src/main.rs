@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use handlers::{
-    batch_insert_embeddings_hanlder, create_collection_handler, delete_collection_handler,
+    batch_insert_embeddings_handler, create_collection_handler, delete_collection_handler,
     get_collection_handler, get_embeddings_handler, get_similarity_handler, health_checker_handler,
     insert_embeddings_handler,
 };
@@ -58,7 +58,7 @@ async fn main() {
         .and(warp::put())
         .and(warp::body::json::<BatchInsertEmbeddingStruct>())
         .and(with_db.clone())
-        .and_then(batch_insert_embeddings_hanlder);
+        .and_then(batch_insert_embeddings_handler);
 
     let get_similarity_route = warp::path!("get_similarity")
         .and(warp::get())

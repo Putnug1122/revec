@@ -39,7 +39,7 @@ pub async fn create_collection_handler(
             println!("Successfully created collection: {:?}", collection);
             Ok(json(&CreateCollectionResponse {
                 result: "success".to_string(),
-                status: "Collection created".to_string(),
+                status: format!("Collection created: {:?}", collection_name),
             }))
         }
         Err(err) => {
@@ -125,7 +125,7 @@ pub async fn delete_collection_handler(
     }
 }
 
-pub async fn batch_insert_embeddings_hanlder(
+pub async fn batch_insert_embeddings_handler(
     body: BatchInsertEmbeddingStruct,
     db: Arc<Mutex<CacheDB>>,
 ) -> Result<impl Reply, Rejection> {
@@ -230,7 +230,7 @@ mod tests {
         let body_value: Value = serde_json::from_reader(body.reader()).unwrap();
         let expected_response = json!({
             "result": "success",
-            "status": "Collection created"
+            "status": "Collection created: \"test_collection\"",
         });
         assert_eq!(body_value, expected_response);
 
@@ -421,7 +421,7 @@ mod tests {
             collection_name: collection_name.clone(),
             embeddings: embeddings.clone(),
         };
-        let reply = batch_insert_embeddings_hanlder(request_body.clone(), db.clone())
+        let reply = batch_insert_embeddings_handler(request_body.clone(), db.clone())
             .await
             .unwrap();
         let response = reply.into_response();
@@ -474,7 +474,7 @@ mod tests {
             collection_name: collection_name.clone(),
             embeddings: embeddings.clone(),
         };
-        let reply = batch_insert_embeddings_hanlder(request_body, db.clone())
+        let reply = batch_insert_embeddings_handler(request_body, db.clone())
             .await
             .unwrap();
         let response = reply.into_response();
